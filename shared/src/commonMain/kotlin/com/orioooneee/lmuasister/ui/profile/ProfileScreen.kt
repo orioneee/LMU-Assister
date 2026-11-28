@@ -99,6 +99,7 @@ private val DangerRed = Color(0xFFE5484D)
 private const val STEAM_GUARD_APPROVAL_SECONDS = 120
 private const val STEAM_QR_SECONDS = 120
 private const val MINTER_INSTALL_URL = "https://www.lmu-assister.com/#minter-install"
+private const val DEV_STATEMENT_URL = "https://lemansultimate.com/community-update-november-2026/"
 
 private enum class AuthStepKey { Local, Steam, Verify, Profile }
 
@@ -143,6 +144,8 @@ fun ProfileScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var privacyAccepted by remember { mutableStateOf(false) }
+    var statementAccepted by remember { mutableStateOf(false) }
+    val consentsAccepted = privacyAccepted && statementAccepted
     var qrPrivacyNotice by remember { mutableStateOf(false) }
     var guardApprovalSecondsLeft by remember { mutableStateOf(STEAM_GUARD_APPROVAL_SECONDS) }
     var qrSecondsLeft by remember { mutableStateOf(STEAM_QR_SECONDS) }
@@ -185,7 +188,7 @@ fun ProfileScreen(
     val authSteps = visibleAuthStage?.steps(markCurrentError = state is SteamLoginUiState.Error)
     val qrNoticeText = when {
         pendingQr != null || startingQr -> null
-        qrPrivacyNotice && !privacyAccepted -> "Accept the Privacy Policy to continue with QR sign-in."
+        qrPrivacyNotice && !consentsAccepted -> "Accept the Privacy Policy and the developer statement to continue with QR sign-in."
         loading && !restoring && !loadingProfileAfterAuth -> "Finish the current sign-in first."
         else -> null
     }
@@ -194,7 +197,7 @@ fun ProfileScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val uriHandler = LocalUriHandler.current
     val onQrSignInClick = {
-        if (privacyAccepted) {
+        if (consentsAccepted) {
             qrPrivacyNotice = false
             viewModel.loginWithQr()
         } else {
@@ -206,8 +209,8 @@ fun ProfileScreen(
         if (currentAuthStage != null) lastVisibleAuthStage = currentAuthStage
     }
 
-    LaunchedEffect(privacyAccepted) {
-        if (privacyAccepted) qrPrivacyNotice = false
+    LaunchedEffect(consentsAccepted) {
+        if (consentsAccepted) qrPrivacyNotice = false
     }
 
     LaunchedEffect(waitingForGuardApproval, pendingApproval?.challengeId, approvalTimerStart) {
@@ -361,14 +364,22 @@ fun ProfileScreen(
                 )
             } else {
                 if (credentialFieldsVisible) {
-                    PrivacyConsent(
+                    ConsentCheckbox(
                         accepted = privacyAccepted,
-                        onAcceptedChange = {
-                            privacyAccepted = it
-                            if (it) qrPrivacyNotice = false
-                        },
+                        onAcceptedChange = { privacyAccepted = it },
                         enabled = !loading,
-                        onOpenPrivacy = onOpenPrivacy,
+                        prefix = "I agree to the",
+                        linkText = "Privacy Policy",
+                        onOpenLink = onOpenPrivacy,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ConsentCheckbox(
+                        accepted = statementAccepted,
+                        onAcceptedChange = { statementAccepted = it },
+                        enabled = !loading,
+                        prefix = "I have read and acknowledged the",
+                        linkText = "statement from the LMU developers",
+                        onOpenLink = { runCatching { uriHandler.openUri(DEV_STATEMENT_URL) } },
                     )
 
                     if (!cancellableCredentialFlow) {
@@ -451,7 +462,7 @@ fun ProfileScreen(
                     SignInButton(
                         text = if (guardCodeEntryVisible) "Submit code" else stringResource(Res.string.profile_sign_in),
                         loading = restoring || state is SteamLoginUiState.Loading,
-                        enabled = if (guardCodeEntryVisible) code.isNotBlank() && !loading else privacyAccepted && !loading,
+                        enabled = if (guardCodeEntryVisible) code.isNotBlank() && !loading else consentsAccepted && !loading,
                         waitingForGuardApproval = waitingForGuardApproval,
                         onClick = {
                             if (guardCodeEntryVisible) viewModel.submitGuardCode(code)
@@ -525,11 +536,13 @@ private fun AuthIntro(modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PrivacyConsent(
+private fun ConsentCheckbox(
     accepted: Boolean,
     onAcceptedChange: (Boolean) -> Unit,
     enabled: Boolean,
-    onOpenPrivacy: () -> Unit,
+    prefix: String,
+    linkText: String,
+    onOpenLink: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -557,16 +570,16 @@ private fun PrivacyConsent(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                "I agree to the",
+                prefix,
                 style = MaterialTheme.typography.labelSmall,
                 color = TextLow,
             )
             Text(
-                "Privacy Policy",
+                linkText,
                 style = MaterialTheme.typography.labelSmall,
                 color = AuthAccent,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(onClick = onOpenPrivacy),
+                modifier = Modifier.clickable(onClick = onOpenLink),
             )
         }
     }
